@@ -1,0 +1,22 @@
+name = "savi-gaming-api"
+main = "api.js"
+compatibility_date = "2026-09-18"
+
+workers_dev = true
+
+# Cloudflare Workers Static Assets.
+# The same Worker serves the static website (from ../public) and the
+# /api/* endpoints in api.js. Normal asset requests are served directly;
+# /api/* and /watch* requests run the Worker first so they keep going
+# through the existing API handlers and crawler SSR below.
+[assets]
+directory = "../public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/watch*"]
+
+# To serve the website from the same domain as the static site, add the real
+# custom domain here, e.g.:
+#
+# [[routes]]
+# pattern = "savigaming.com/*"
+# zone_name = "savigaming.com"

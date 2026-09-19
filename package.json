@@ -1,0 +1,13 @@
+{
+  "name": "savi-gaming-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Official showcase website for Savi Gaming (YouTube channel), built as Cloudflare Pages static assets + a Cloudflare Worker API.",
+  "scripts": {
+    "test": "node tests/run.mjs",
+    "check": "node tests/run.mjs && node tests/check-syntax.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
