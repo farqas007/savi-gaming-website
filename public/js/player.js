@@ -490,7 +490,6 @@
   };
 
   Player.prototype.toggleFullscreen = function () {
-    var self = this;
     if (!this.player || !this.ready) return;
     try {
       var fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement;
@@ -498,19 +497,20 @@
         var exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
         if (exitFn) {
           var result = exitFn.call(document);
-          if (result && typeof result.catch === "function") result.catch(function () { /* noop */ });
+          if (result && typeof result.catch === "function") result.catch(function (err) { console.error("SaviPlayer: fullscreen exit failed", err); });
         }
         return;
       }
       var target = this.fsWrapper || this.playerEl;
-      if (!target) return;
+      if (!target) { console.error("SaviPlayer: no fullscreen target"); return; }
       var fsFn = target.requestFullscreen || target.webkitRequestFullscreen || target.mozRequestFullScreen || target.msRequestFullscreen;
       if (fsFn) {
-        var args = target.requestFullscreen ? [] : [];
-        var result = fsFn.apply(target, args);
-        if (result && typeof result.catch === "function") result.catch(function () { /* noop */ });
+        var result = fsFn.call(target);
+        if (result && typeof result.catch === "function") result.catch(function (err) { console.error("SaviPlayer: fullscreen request failed", err); });
+      } else {
+        console.error("SaviPlayer: Fullscreen API not supported on target");
       }
-    } catch (e) { /* noop */ }
+    } catch (e) { console.error("SaviPlayer: fullscreen error", e); }
   };
 
   Player.prototype.togglePip = function () {
