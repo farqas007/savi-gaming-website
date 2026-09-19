@@ -17,6 +17,8 @@ const PAGE_TOKEN_RE = /^[A-Za-z0-9_\-=]{4,300}$/;
 // looked up fresh, so stale data can never block correct video results.
 const UPLOADS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 let uploadsPlaylistCache = { id: null, fetchedAt: 0 };
+const UPLOADS_SEARCH_CACHE_TTL_MS = 60 * 60 * 1000;
+let uploadsSearchCache = { items: null, fetchedAt: 0 };
 const DEFAULT_CACHE = "public, s-maxage=600, stale-while-revalidate=86400";
 const SEARCH_CACHE = "public, s-maxage=120, stale-while-revalidate=600";
 const COMMENTS_CACHE = "public, s-maxage=120, stale-while-revalidate=600";
@@ -264,6 +266,61 @@ async function getUploadsPlaylistId(env) {
   return uploads;
 }
 
+async function fetchAllUploads(env) {
+  var now = Date.now();
+  if (uploadsSearchCache.items && (now - uploadsSearchCache.fetchedAt) < UPLOADS_SEARCH_CACHE_TTL_MS) {
+    return uploadsSearchCache.items;
+  }
+
+  var uploadsPlaylistId = await getUploadsPlaylistId(env);
+  if (typeof uploadsPlaylistId !== "string") {
+    return null;
+  }
+
+  var allItems = [];
+  var pageToken = null;
+  var complete = true;
+
+  do {
+    var params = {
+      part: "snippet",
+      playlistId: uploadsPlaylistId,
+      maxResults: "50"
+    };
+    if (pageToken) params.pageToken = pageToken;
+
+    var result = await ytGet(env, "playlistItems", params);
+    if (result.response.status !== 200) {
+      complete = false;
+      break;
+    }
+
+    var items = (result.body && result.body.items) || [];
+    for (var i = 0; i < items.length; i++) {
+      var video = playlistVideo(items[i]);
+      if (video) allItems.push(video);
+    }
+
+    pageToken = (result.body && result.body.nextPageToken) || null;
+  } while (pageToken);
+
+  if (complete && allItems.length > 0) {
+    uploadsSearchCache = { items: allItems, fetchedAt: Date.now() };
+  }
+
+  return allItems.length > 0 ? allItems : null;
+}
+
+function encodeSearchToken(offset) {
+  return "srch" + String(offset);
+}
+
+function decodeSearchToken(token) {
+  if (!token) return 0;
+  var n = parseInt(token.slice(4), 10);
+  return isNaN(n) || n < 0 ? 0 : n;
+}
+
 async function handleList(request, env) {
   const limit = parseLimit(request, DEFAULT_LIMIT, MAX_LIMIT);
   const pageToken = parsePageToken(request);
@@ -355,32 +412,33 @@ async function handleSearch(request, env) {
   }
   const limit = parseLimit(request, SEARCH_LIMIT, SEARCH_LIMIT_MAX);
   const pageToken = parsePageToken(request);
+  const offset = pageToken ? decodeSearchToken(pageToken) : 0;
 
-  const params = {
-    part: "snippet",
-    type: "video",
-    channelId: CHANNEL_ID,
-    q: q,
-    maxResults: String(limit)
-  };
-  if (pageToken) params.pageToken = pageToken;
-
-  const { response, body } = await ytGet(env, "search", params);
-  if (response.status !== 200) {
+  const allItems = await fetchAllUploads(env);
+  if (!allItems) {
     return sendJson({ ok: false, error: "youtube-error" }, 502);
   }
 
-  const videos = ((body && body.items) || [])
-    .map(searchVideo)
-    .filter(Boolean);
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const matched = [];
+  for (let i = 0; i < allItems.length; i++) {
+    const item = allItems[i];
+    const haystack = (item.title + " " + item.description).toLowerCase();
+    if (terms.every(function (t) { return haystack.indexOf(t) !== -1; })) {
+      matched.push(item);
+    }
+  }
+
+  const totalResults = matched.length;
+  const page = matched.slice(offset, offset + limit);
+  const nextOffset = offset + limit;
+  const nextToken = nextOffset < totalResults ? encodeSearchToken(nextOffset) : null;
 
   return sendJson({
     ok: true,
-    videos: videos,
-    nextPageToken: (body && body.nextPageToken) || null,
-    totalResults: (body && body.pageInfo && body.pageInfo.totalResults) != null
-      ? body.pageInfo.totalResults
-      : videos.length
+    videos: page,
+    nextPageToken: nextToken,
+    totalResults: totalResults
   }, 200, SEARCH_CACHE);
 }
 
