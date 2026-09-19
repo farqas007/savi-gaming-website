@@ -106,6 +106,11 @@
     this.reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.timeline = null;
     this.els = {};
+    this._hideTimer = null;
+    this._hideDelay = 2800;
+    this._isFullscreen = false;
+    this._sensorEl = null;
+    this._controlsVisible = true;
   }
 
   Player.prototype.init = function (opts) {
@@ -127,6 +132,7 @@
     }
     this.bindFullscreenShortcuts();
     this.bindFullscreen();
+    this._setupAutoHide();
     if (!this.playerEl) return;
     this.showLoading();
     // Fallback embed if the API is too slow or fails entirely.
@@ -193,6 +199,10 @@
       tl.classList.add("is-dragging");
       try { tl.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
       self.seekFromPointer(e.clientX);
+      if (self._isFullscreen) {
+        self._cancelHideTimer();
+        self._showControls();
+      }
     });
     tl.addEventListener("pointermove", function (e) {
       if (!self.isDragging) { self.previewAt(e.clientX); return; }
@@ -203,6 +213,9 @@
       tl.classList.remove("is-dragging");
       self.hideHoverTime();
       self.syncLoop();
+      if (self._isFullscreen && self.state === PLAYING) {
+        self._startHideTimer();
+      }
     });
     tl.addEventListener("pointerleave", function () {
       if (!self.isDragging) self.hideHoverTime();
@@ -212,6 +225,9 @@
       tl.classList.remove("is-dragging");
       self.hideHoverTime();
       self.syncLoop();
+      if (self._isFullscreen && self.state === PLAYING) {
+        self._startHideTimer();
+      }
     });
     if (this.reduceMotion) tl.classList.add("reduce-motion");
   };
@@ -286,10 +302,18 @@
           if (event.data === PLAYING) {
             self.active = true;
             self.startLoop();
+            if (self._isFullscreen) {
+              self._showControls();
+              self._startHideTimer();
+            }
           } else {
             self.active = false;
             self.stopLoop();
             self.updateUI();
+            if (self._isFullscreen) {
+              self._cancelHideTimer();
+              self._showControls();
+            }
           }
         },
         onPlaybackRateChange: function (event) {
@@ -593,14 +617,147 @@
     var self = this;
     var handler = function () {
       var isFs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
+      self._isFullscreen = isFs;
       if (self.els.fs) {
         self.els.fs.setAttribute("aria-label", isFs ? "Exit fullscreen" : "Fullscreen");
+      }
+      if (isFs) {
+        self._showControls();
+        self._startHideTimer();
+      } else {
+        self._cancelHideTimer();
+        self._showControls();
+        self._removeSensor();
       }
     };
     document.addEventListener("fullscreenchange", handler);
     document.addEventListener("webkitfullscreenchange", handler);
     document.addEventListener("mozfullscreenchange", handler);
     document.addEventListener("MSFullscreenChange", handler);
+  };
+
+  Player.prototype._setupAutoHide = function () {
+    var self = this;
+    if (!this.fsWrapper) return;
+
+    this.fsWrapper.addEventListener("mousemove", function () {
+      if (!self._isFullscreen) return;
+      self._onActivity();
+    });
+
+    this.fsWrapper.addEventListener("mouseenter", function () {
+      if (!self._isFullscreen) return;
+      self._onActivity();
+    });
+
+    this.fsWrapper.addEventListener("mouseleave", function () {
+      if (!self._isFullscreen) return;
+      self._startHideTimer();
+    });
+
+    this.fsWrapper.addEventListener("pointerdown", function (e) {
+      if (!self._isFullscreen) return;
+      if (self._isSeeking(e) || self._hasControlFocus()) return;
+      self._onActivity();
+    });
+  };
+
+  Player.prototype._isSeeking = function (e) {
+    if (!this.timeline) return false;
+    if (this.isDragging) return true;
+    if (e && e.target && this.timeline.contains(e.target)) return true;
+    return false;
+  };
+
+  Player.prototype._hasControlFocus = function () {
+    var active = document.activeElement;
+    if (!active || !this.chromeEl) return false;
+    return this.chromeEl.contains(active);
+  };
+
+  Player.prototype._onActivity = function () {
+    if (!this._controlsVisible) {
+      this._showControls();
+      this._enableSensorPassthrough();
+    }
+    this._startHideTimer();
+  };
+
+  Player.prototype._startHideTimer = function () {
+    var self = this;
+    this._cancelHideTimer();
+    if (this.state !== PLAYING) return;
+    this._hideTimer = setTimeout(function () {
+      if (self.state !== PLAYING) return;
+      if (self._isSeeking() || self._hasControlFocus()) {
+        self._startHideTimer();
+        return;
+      }
+      self._hideControls();
+    }, this._hideDelay);
+  };
+
+  Player.prototype._cancelHideTimer = function () {
+    if (this._hideTimer !== null) {
+      clearTimeout(this._hideTimer);
+      this._hideTimer = null;
+    }
+  };
+
+  Player.prototype._hideControls = function () {
+    if (!this._isFullscreen) return;
+    if (this._isSeeking() || this._hasControlFocus()) return;
+    this._controlsVisible = false;
+    if (this.fsWrapper) {
+      this.fsWrapper.classList.add("controls-hidden");
+    }
+    this._createSensor();
+  };
+
+  Player.prototype._showControls = function () {
+    this._controlsVisible = true;
+    if (this.fsWrapper) {
+      this.fsWrapper.classList.remove("controls-hidden");
+    }
+  };
+
+  Player.prototype._createSensor = function () {
+    var self = this;
+    if (this._sensorEl) return;
+    if (!this.fsWrapper) return;
+    var sensor = document.createElement("div");
+    sensor.className = "fs-interaction-sensor";
+    sensor.setAttribute("aria-hidden", "true");
+    sensor.setAttribute("tabindex", "-1");
+
+    sensor.addEventListener("pointermove", function () {
+      self._onActivity();
+    });
+
+    sensor.addEventListener("click", function () {
+      self._onActivity();
+      self.togglePlay();
+    });
+
+    this.fsWrapper.appendChild(sensor);
+    this._sensorEl = sensor;
+
+    requestAnimationFrame(function () {
+      if (self._sensorEl) self._sensorEl.setAttribute("aria-hidden", "false");
+    });
+  };
+
+  Player.prototype._removeSensor = function () {
+    if (this._sensorEl && this._sensorEl.parentNode) {
+      this._sensorEl.parentNode.removeChild(this._sensorEl);
+    }
+    this._sensorEl = null;
+  };
+
+  Player.prototype._enableSensorPassthrough = function () {
+    if (this._sensorEl) {
+      this._sensorEl.setAttribute("aria-hidden", "true");
+    }
   };
 
   Player.prototype.showPlayerError = function () {
@@ -641,6 +798,8 @@
   Player.prototype.destroy = function () {
     this.destroyed = true;
     this.stopLoop();
+    this._cancelHideTimer();
+    this._removeSensor();
     if (loadTimer) { window.clearTimeout(loadTimer); loadTimer = null; }
     if (this.player) {
       try { this.player.destroy(); } catch (e) { /* noop */ }
