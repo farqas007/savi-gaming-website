@@ -37,9 +37,11 @@
 
   function initPlayer() {
     if (!playerEl || !chromeEl) return;
+    var fsWrapper = document.getElementById("fs-wrapper");
     player = window.SaviPlayer.init({
       playerEl: playerEl,
       chromeEl: chromeEl,
+      fsWrapper: fsWrapper,
       videoId: videoId
     });
   }

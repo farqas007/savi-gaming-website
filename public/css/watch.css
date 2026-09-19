@@ -95,6 +95,53 @@
   min-height: 100%;
 }
 
+/* ---------- Fullscreen ---------- */
+
+.fs-wrapper:fullscreen,
+.fs-wrapper:-webkit-full-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: #000;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  overflow: hidden;
+}
+
+.fs-wrapper:fullscreen .watch-player,
+.fs-wrapper:-webkit-full-screen .watch-player {
+  flex: 1 1 auto;
+  aspect-ratio: unset;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  width: 100%;
+  max-height: calc(100vh - 80px);
+}
+
+.fs-wrapper:fullscreen .player-chrome,
+.fs-wrapper:-webkit-full-screen .player-chrome {
+  margin-top: 0;
+  flex-shrink: 0;
+  padding: 6px 16px 10px;
+}
+
+.fs-wrapper:fullscreen .player-controls,
+.fs-wrapper:-webkit-full-screen .player-controls {
+  justify-content: center;
+  max-width: 960px;
+  margin: 0 auto;
+  width: 100%;
+}
+
 /* ---------- Player chrome / timeline ---------- */
 
 .player-chrome {

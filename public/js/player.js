@@ -112,6 +112,7 @@
     this.videoId = opts.videoId;
     this.playerEl = opts.playerEl;
     this.chromeEl = opts.chromeEl;
+    this.fsWrapper = opts.fsWrapper || null;
     this.onError = opts.onError || null;
     this.onReady = opts.onReady || null;
     if (this.chromeEl) {
@@ -125,6 +126,7 @@
       this.showChrome(false);
     }
     this.bindFullscreenShortcuts();
+    this.bindFullscreen();
     if (!this.playerEl) return;
     this.showLoading();
     // Fallback embed if the API is too slow or fails entirely.
@@ -491,13 +493,22 @@
     var self = this;
     if (!this.player || !this.ready) return;
     try {
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(function () { /* noop */ });
+      var fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement;
+      if (fsEl) {
+        var exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
+        if (exitFn) {
+          var result = exitFn.call(document);
+          if (result && typeof result.catch === "function") result.catch(function () { /* noop */ });
+        }
         return;
       }
-      var wrapper = this.playerEl && this.playerEl.parentElement;
-      if (wrapper && wrapper.requestFullscreen) {
-        wrapper.requestFullscreen({ navigationUI: "hide" }).catch(function () { /* noop */ });
+      var target = this.fsWrapper || this.playerEl;
+      if (!target) return;
+      var fsFn = target.requestFullscreen || target.webkitRequestFullscreen || target.mozRequestFullScreen || target.msRequestFullscreen;
+      if (fsFn) {
+        var args = target.requestFullscreen ? [] : [];
+        var result = fsFn.apply(target, args);
+        if (result && typeof result.catch === "function") result.catch(function () { /* noop */ });
       }
     } catch (e) { /* noop */ }
   };
@@ -576,6 +587,20 @@
   Player.prototype.bindFullscreenShortcuts = function () {
     // Document-level keyboard shortcuts must not fire when the user is typing
     // in search inputs on the same page; the guard above covers that.
+  };
+
+  Player.prototype.bindFullscreen = function () {
+    var self = this;
+    var handler = function () {
+      var isFs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
+      if (self.els.fs) {
+        self.els.fs.setAttribute("aria-label", isFs ? "Exit fullscreen" : "Fullscreen");
+      }
+    };
+    document.addEventListener("fullscreenchange", handler);
+    document.addEventListener("webkitfullscreenchange", handler);
+    document.addEventListener("mozfullscreenchange", handler);
+    document.addEventListener("MSFullscreenChange", handler);
   };
 
   Player.prototype.showPlayerError = function () {
